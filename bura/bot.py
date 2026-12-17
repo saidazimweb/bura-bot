@@ -8,6 +8,7 @@ import os
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -308,7 +309,9 @@ async def main():
     token = os.environ.get("BOT_TOKEN")
     if not token:
         raise SystemExit("Token topilmadi: .env fayliga BOT_TOKEN=... yozing (namuna: .env.example)")
-    bot = Bot(token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    session = AiohttpSession(proxy=proxy) if proxy else None
+    bot = Bot(token, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     await bot.set_my_commands([
         BotCommand(command="start", description="Bosh menyu"),
         BotCommand(command="yangi", description="Botga qarshi yangi o'yin"),
