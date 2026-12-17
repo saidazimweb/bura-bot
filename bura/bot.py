@@ -1,4 +1,5 @@
-"""Telegram bot (aiogram 3). Ishga tushirish:  BOT_TOKEN=... python -m bura.bot"""
+"""Telegram bot (aiogram 3). Ishga tushirish:  python -m bura.bot
+Token BOT_TOKEN muhit o'zgaruvchisidan yoki loyiha papkasidagi .env faylidan olinadi."""
 from __future__ import annotations
 
 import asyncio
@@ -289,11 +290,24 @@ async def on_button(cb: CallbackQuery, bot: Bot):
         await cb.answer(str(e), show_alert=True)
 
 
+def load_env(path: str = os.path.join(os.path.dirname(__file__), "..", ".env")):
+    """.env faylidagi KALIT=qiymat qatorlarini o'qiydi (muhitda bori ustun turadi)."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
 async def main():
     logging.basicConfig(level=logging.INFO)
+    load_env()
     token = os.environ.get("BOT_TOKEN")
     if not token:
-        raise SystemExit("BOT_TOKEN muhit o'zgaruvchisini o'rnating (token @BotFather dan olinadi)")
+        raise SystemExit("Token topilmadi: .env fayliga BOT_TOKEN=... yozing (namuna: .env.example)")
     bot = Bot(token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     await bot.set_my_commands([
         BotCommand(command="start", description="Bosh menyu"),

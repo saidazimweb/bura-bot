@@ -9,8 +9,12 @@ tayyor variantlar bor va o'z variantingizni nom bilan saqlab qo'yish mumkin.
 ```bash
 pip install -r requirements.txt
 ```
+`.env.example` dan nusxa olib `.env` qiling va ichiga tokenni yozing (`.env` GitHubga yuklanmaydi):
 ```bash
-BOT_TOKEN=123456:ABC... python -m bura.bot
+cp .env.example .env
+```
+```bash
+python -m bura.bot
 ```
 Sozlamalar `data/settings.json` ga saqlanadi (`BURA_DATA` bilan boshqa joy ko'rsatish mumkin).
 
