@@ -55,11 +55,11 @@ va sayt doim yoqilgan turadi (256 MB RAM, 1 GB disk, `*.alwaysdata.net` HTTPS bi
 2. Panelda **Remote access → SSH** bo'limida parolli kirishni yoqing, keyin SSH orqali ulaning:
    ```bash
    git clone https://github.com/saidazimweb/bura-bot.git ~/bura-bot
-   cd ~/bura-bot && python3 -m pip install --user -r requirements.txt
+   cd ~/bura-bot && python -m pip install --user -r requirements.txt
    ```
 3. **Web → Sites → Add a site** tugmasini bosing:
    - *Type*: **User program**
-   - *Command*: `python3 -m bura.bot`
+   - *Command*: `python -m bura.bot` (alwaysdata `python3` emas, `python` yozishni tavsiya qiladi)
    - *Working directory*: `bura-bot`
    - *Environment*: `BOT_TOKEN=...` va `PUBLIC_URL=https://burabot.alwaysdata.net`
 4. Saqlang. Bot alwaysdata bergan `IP`/`PORT` o'zgaruvchilarida tinglaydi va webhookni o'zi o'rnatadi.
