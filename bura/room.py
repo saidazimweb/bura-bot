@@ -9,9 +9,11 @@ from dataclasses import dataclass, field
 from .engine import GameError
 from .match import Match
 from .rules import Rules, describe
-from .view import Button, do_action, render_table, result_line
+from .view import Button, do_action, parse_cards, render_table, result_line, table_state
 
 STOP: Button = ("🚪 O'yindan chiqish", "r:leave")
+# Xona kodi: bir-biriga o'xshash belgilarsiz (O/0, I/1/L), qo'lda yozganda adashmaslik uchun
+CODE_ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c not in "O0I1L")
 
 
 @dataclass
@@ -25,6 +27,10 @@ class Room:
     log: list[list[str]] = field(default_factory=list)   # har yozuv: [0-o'rin matni, 1-o'rin matni]
     msg_ids: list[int | None] = field(default_factory=lambda: [None, None])
     rng: random.Random = field(default_factory=random.Random)
+    web: bool = False                            # Web App'da ochilgan xona
+    version: int = 0                             # har o'zgarishda oshadi (sahifa yangilanishi uchun)
+    last_seen: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    notify_ids: list[int | None] = field(default_factory=lambda: [None, None])
 
     @property
     def full(self) -> bool:
@@ -64,12 +70,16 @@ class Room:
         if g and g.phase != "over" and 0 <= i < len(g.hands[seat]):
             self.selected[seat] ^= {i}
 
-    def act(self, seat: int, kind: str):
+    def act(self, seat: int, kind: str, ids=None):
+        """ids berilsa (Web App) - shu kartalar, aks holda chatda tanlanganlari."""
         g = self.game
         if not g or g.phase == "over":
             raise GameError("Faol raund yo'q")
         h = g.hands[seat]
-        cards = [h[i] for i in sorted(self.selected[seat]) if i < len(h)]
+        if ids is not None:
+            cards = parse_cards(g, seat, ids)
+        else:
+            cards = [h[i] for i in sorted(self.selected[seat]) if i < len(h)]
         mine, theirs = do_action(g, seat, kind, cards)
         theirs = theirs.replace("{who}", self.names[seat])
         self._push([mine, theirs] if seat == 0 else [theirs, mine])
@@ -84,6 +94,7 @@ class Room:
             self._push([result_line(self.match, s, pen, self.names[1 - s]) for s in (0, 1)])
 
     def _push(self, entry: list[str]):
+        self.version += 1
         self.log.append(entry)
         self.log = self.log[-7:]
 
@@ -91,6 +102,11 @@ class Room:
         """Bu o'yinchiga yangi xabar (bildirishnoma) yuborish kerakmi."""
         g = self.game
         return g is not None and (g.phase == "over" or g.turn == seat)
+
+    def web_state(self, seat: int) -> dict | None:
+        if not self.match:
+            return None
+        return table_state(self.match, seat, [e[seat] for e in self.log], self.names[1 - seat])
 
     # ---------- ekranlar ----------
     def render(self, seat: int) -> tuple[str, list[list[Button]]]:
@@ -117,20 +133,20 @@ class RoomManager:
         code = self.by_chat.get(chat_id)
         return self.rooms.get(code) if code else None
 
-    def create(self, chat_id: int, name: str, rules: Rules) -> tuple[Room, Room | None]:
+    def create(self, chat_id: int, name: str, rules: Rules, web: bool = False) -> tuple[Room, Room | None]:
         """Yangi xona. Ikkinchi qiymat — shu o'yinchi tashlab chiqqan eski xona (raqibga xabar berish uchun)."""
         old = self.leave(chat_id)
         while True:
-            code = "".join(self.rng.choices(string.ascii_uppercase + string.digits, k=6))
+            code = "".join(self.rng.choices(CODE_ALPHABET, k=6))
             if code not in self.rooms:
                 break
-        room = Room(code, rules.copy(), [chat_id, None], [name, "?"], rng=random.Random(self.rng.random()))
+        room = Room(code, rules.copy(), [chat_id, None], [name, "?"], rng=random.Random(self.rng.random()), web=web)
         self.rooms[code] = room
         self.by_chat[chat_id] = code
         return room, old
 
     def join(self, code: str, chat_id: int, name: str) -> tuple[Room, Room | None]:
-        code = code.strip().upper()
+        code = "".join(c for c in code.upper() if c.isalnum())
         room = self.rooms.get(code)
         if room is None:
             raise GameError("Bunday xona topilmadi (yoki yopilgan)")

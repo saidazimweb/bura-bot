@@ -1,11 +1,15 @@
-"""Telegram bot (aiogram 3). Ishga tushirish:  python -m bura.bot
-Token BOT_TOKEN muhit o'zgaruvchisidan yoki loyiha papkasidagi .env faylidan olinadi."""
+"""Telegram bot (aiogram 3) + Web App serveri. Ishga tushirish:  python -m bura.bot
+Sozlamalar muhit o'zgaruvchilaridan yoki loyiha papkasidagi .env faylidan olinadi:
+  BOT_TOKEN   - @BotFather bergan token (majburiy)
+  WEBAPP_URL  - Web App ochiladigan ommaviy HTTPS manzil (masalan https://bura.example.uz/)
+  PORT, HOST  - veb-server tinglaydigan port va manzil (standart: 8080, 0.0.0.0)"""
 from __future__ import annotations
 
 import asyncio
 import html
 import logging
 import os
+import time
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
@@ -13,24 +17,32 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, User
+from aiogram.types import (BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp,
+                           Message, User, WebAppInfo)
+from aiohttp import web
 
 from .engine import GameError
 from .room import Room, RoomManager
 from .rules import PRESETS, SETTINGS_BY_KEY
-from .session import HELP, Store
+from .session import HELP, Session, Store
+from .webapp import create_app
 
 store = Store(os.environ.get("BURA_DATA", os.path.join(os.path.dirname(__file__), "..", "data", "settings.json")))
 rooms = RoomManager()
 dp = Dispatcher()
 log = logging.getLogger("bura")
 e = html.escape          # foydalanuvchi matnini HTML xabarga xavfsiz qo'yish
+WEBAPP_URL = ""          # main() da .env dan o'qiladi
+BOT_USERNAME = ""
+PLAY = "🃏 O'ynash"
 
 
 def markup(kb) -> InlineKeyboardMarkup:
     def btn(t, d):
         if d.startswith("url:"):
             return InlineKeyboardButton(text=t, url=d[4:])
+        if d.startswith("web:"):
+            return InlineKeyboardButton(text=t, web_app=WebAppInfo(url=d[4:]))
         return InlineKeyboardButton(text=t, callback_data=d)
     return InlineKeyboardMarkup(inline_keyboard=[[btn(t, d) for t, d in row] for row in kb])
 
@@ -46,6 +58,25 @@ async def show(target: Message | CallbackQuery, screen) -> Message | None:
                 return target.message
             return await target.message.answer(text, reply_markup=markup(kb))
     return await target.answer(text, reply_markup=markup(kb))
+
+
+def play_button(text: str = PLAY) -> list[list[tuple[str, str]]]:
+    """Web App'ni ochadigan tugma (WEBAPP_URL berilgan bo'lsa)."""
+    return [[(text, "web:" + WEBAPP_URL)]] if WEBAPP_URL else []
+
+
+def main_screen(s: Session):
+    text, kb = s.render_main()
+    if WEBAPP_URL:
+        text = text.replace("o'yini boti\n", "o'yini boti\n\n👇 <b>O'ynash</b> tugmasini bosing — o'yin stoli ochiladi.\n", 1)
+        kb = play_button("🃏 O'ynash (o'yin stoli)") + [[(t.replace("🤖 Botga qarshi", "🤖 Chatda botga qarshi")
+                                                         .replace("👥 Do'st bilan", "👥 Chatda do'st bilan"), d)
+                                                        for t, d in row] for row in kb]
+    return text, kb
+
+
+def invite_link(code: str) -> str:
+    return f"https://t.me/{BOT_USERNAME}?start=join_{code}" if BOT_USERNAME else ""
 
 
 def player_name(user: User | None) -> str:
@@ -134,6 +165,11 @@ async def join_room(bot: Bot, code: str, chat_id: int, user: User | None, msg: M
         await msg.answer(f"⚠️ {e(str(err))}")
         return
     await close_room(bot, old, chat_id)
+    if room.web:                                  # Web App xonasi: o'yin stolini ochish tugmasi
+        await msg.answer(f"✅ Xonaga kirdingiz. Raqib: {e(room.names[0])}\nVariant: {e(room.rules.name)}",
+                         reply_markup=markup(play_button("🃏 O'yin stolini ochish")))
+        await notify_web(bot, room, 0, f"✅ {e(room.names[1])} xonaga kirdi — o'yin boshlandi!", force=True)
+        return
     await msg.answer(f"✅ Xonaga kirdingiz. Raqib: {e(room.names[0])}\n"
                      f"Variant: {e(room.rules.name)}")
     try:
@@ -144,6 +180,44 @@ async def join_room(bot: Bot, code: str, chat_id: int, user: User | None, msg: M
         await send_fresh(bot, room, seat)
 
 
+# ---------- Web App xonalari: bildirishnomalar ----------
+async def notify_web(bot: Bot, room: Room, seat: int, text: str, force: bool = False):
+    """Web App'ni yopib qo'ygan o'yinchiga chatda xabar (eskisini o'chirib) yuboradi."""
+    if not force and time.time() - room.last_seen[seat] < 20:
+        return                                     # sahifa ochiq - o'zi yangilanadi
+    chat = room.chats[seat]
+    if room.notify_ids[seat]:
+        try:
+            await bot.delete_message(chat, room.notify_ids[seat])
+        except TelegramAPIError:
+            pass
+    msg = await bot.send_message(chat, text, reply_markup=markup(play_button("🃏 O'yin stolini ochish")))
+    room.notify_ids[seat] = msg.message_id
+
+
+def room_event_handler(bot: Bot):
+    async def handle(kind: str, room: Room, who: int):
+        if kind == "closed":
+            await close_room(bot, room, who)
+        elif kind == "joined":
+            if room.web:
+                await notify_web(bot, room, 0, f"✅ {e(room.names[1])} xonaga kirdi — o'yin boshlandi!")
+            else:
+                for seat in (0, 1):
+                    await send_fresh(bot, room, seat)
+        elif kind == "changed":
+            if not room.web:
+                await sync(bot, room, None)
+                return
+            other = 1 - who
+            g = room.game
+            if g and g.phase == "over":
+                await notify_web(bot, room, other, "🏁 Raund tugadi — natijani ko'ring")
+            elif room.needs_attention(other):
+                await notify_web(bot, room, other, f"🔔 Navbat sizda! ({e(room.names[who])} yurdi)")
+    return handle
+
+
 # ---------- buyruqlar ----------
 @dp.message(CommandStart())
 async def cmd_start(msg: Message, command: CommandObject, bot: Bot):
@@ -151,7 +225,7 @@ async def cmd_start(msg: Message, command: CommandObject, bot: Bot):
         if await private_only(msg.chat.type, msg.answer):
             await join_room(bot, command.args[5:], msg.chat.id, msg.from_user, msg)
         return
-    await show(msg, store.get(msg.chat.id).render_main())
+    await show(msg, main_screen(store.get(msg.chat.id)))
 
 
 @dp.message(Command("yangi"))
@@ -216,7 +290,7 @@ async def on_room_button(cb: CallbackQuery, bot: Bot, kind: str, arg: str):
     if kind == "r" and arg == "leave":
         rooms.leave(chat_id)
         await close_room(bot, room, chat_id)
-        await show(cb, store.get(chat_id).render_main())
+        await show(cb, main_screen(store.get(chat_id)))
         return
     if not room.full:
         raise GameError("Do'stingiz hali kirmadi")
@@ -274,16 +348,16 @@ async def on_button(cb: CallbackQuery, bot: Bot):
             s.set_preset(arg)
             store.save(cb.message.chat.id)
             await cb.answer(f"Tanlandi: {s.rules.name}")
-            await show(cb, s.render_main())
+            await show(cb, main_screen(s))
             return
         elif kind == "u":
             s.set_custom(int(arg))
             store.save(cb.message.chat.id)
             await cb.answer(f"Tanlandi: {s.rules.name}")
-            await show(cb, s.render_main())
+            await show(cb, main_screen(s))
             return
         elif kind == "m":
-            screen = {"main": s.render_main, "set": s.render_settings, "pre": s.render_presets}.get(arg)
+            screen = {"main": lambda: main_screen(s), "set": s.render_settings, "pre": s.render_presets}.get(arg)
             if arg == "help":
                 await cb.message.answer(HELP, reply_markup=markup([[("◀️ Menyu", "m:main")]]))
             elif screen:
@@ -311,9 +385,26 @@ async def main():
     token = os.environ.get("BOT_TOKEN")
     if not token:
         raise SystemExit("Token topilmadi: .env fayliga BOT_TOKEN=... yozing (namuna: .env.example)")
+    global WEBAPP_URL, BOT_USERNAME
+    WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip()
+    if WEBAPP_URL and not WEBAPP_URL.startswith("https://"):
+        log.warning("WEBAPP_URL https:// bilan boshlanishi kerak (Telegram talabi) — Web App tugmalari o'chirildi")
+        WEBAPP_URL = ""
     proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
     session = AiohttpSession(proxy=proxy) if proxy else None
     bot = Bot(token, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    BOT_USERNAME = (await bot.me()).username
+
+    # Web App serveri (bot bilan bitta jarayonda)
+    app = create_app(store, rooms, token, bot_link=invite_link, on_room_event=room_event_handler(bot))
+    runner = web.AppRunner(app)
+    await runner.setup()
+    host, port = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))
+    await web.TCPSite(runner, host, port).start()
+    log.info("Web App serveri: http://%s:%s  (ommaviy manzil: %s)", host, port, WEBAPP_URL or "berilmagan")
+    if WEBAPP_URL:
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="🃏 O'ynash", web_app=WebAppInfo(url=WEBAPP_URL)))
+
     await bot.set_my_commands([
         BotCommand(command="start", description="Bosh menyu"),
         BotCommand(command="yangi", description="Botga qarshi yangi o'yin"),
@@ -324,7 +415,10 @@ async def main():
         BotCommand(command="saqlash", description="Joriy qoidalarni nom bilan saqlash"),
         BotCommand(command="qoidalar", description="O'yin qoidalari"),
     ])
-    await dp.start_polling(bot)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await runner.cleanup()
 
 
 if __name__ == "__main__":

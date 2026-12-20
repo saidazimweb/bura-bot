@@ -12,7 +12,7 @@ from .engine import GameError
 from .match import Match
 from .rules import PRESETS, SETTINGS, Rules, cycle_setting, describe, preset
 
-from .view import Button, do_action, render_table, result_line
+from .view import Button, do_action, parse_cards, render_table, result_line, table_state
 
 HUMAN, BOT = 0, 1
 
@@ -61,6 +61,18 @@ class Session:
 
     def act_go(self):
         self._act("go", self._picked())
+
+    def play(self, ids):
+        """Web App: karta nomlari bilan yurish yoki javob berish."""
+        g = self.game
+        if not g or g.phase == "over":
+            raise GameError("Faol raund yo'q")
+        self._act("go", parse_cards(g, HUMAN, ids))
+
+    def web_state(self) -> dict | None:
+        if not self.match:
+            return None
+        return table_state(self.match, HUMAN, self.log, "Bot")
 
     def act_announce(self):
         self._act("ann")

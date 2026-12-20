@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Bura</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --felt: #1f6b45; --felt-dark: #154d31; --felt-line: rgba(255,255,255,.12);
+    --ink: #1b1f24; --red: #c62828; --gold: #f2c14e; --text: #f4f7f5; --muted: rgba(244,247,245,.72);
+    --btn: var(--tg-theme-button-color, #2ea6ff); --btn-text: var(--tg-theme-button-text-color, #fff);
+    --card-w: min(19vw, 84px); --card-h: calc(var(--card-w) * 1.42);
+    --small-w: min(12vw, 52px); --small-h: calc(var(--small-w) * 1.42);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text); overflow: hidden; user-select: none;
+    background: radial-gradient(ellipse at 50% 40%, var(--felt) 0%, var(--felt-dark) 100%);
+  }
+  #app { height: 100%; display: flex; flex-direction: column; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .screen { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  .screen.on { display: flex; }
+
+  /* --- umumiy --- */
+  button {
+    font: inherit; border: 0; border-radius: 12px; padding: 13px 16px; cursor: pointer;
+    background: var(--btn); color: var(--btn-text); font-weight: 600; font-size: 16px;
+    transition: transform .08s, opacity .15s;
+  }
+  button:active { transform: scale(.97); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost { background: rgba(255,255,255,.14); color: var(--text); }
+  button.gold { background: var(--gold); color: #3a2a00; }
+  .row { display: flex; gap: 8px; }
+  .row > button { flex: 1; }
+  .muted { color: var(--muted); }
+
+  /* --- menyu --- */
+  .lobby { justify-content: center; gap: 12px; max-width: 420px; width: 100%; margin: 0 auto; }
+  .logo { text-align: center; margin-bottom: 8px; }
+  .logo .suits { font-size: 34px; letter-spacing: 6px; }
+  .logo .suits .r { color: #ff6b6b; }
+  .logo h1 { margin: 4px 0 2px; font-size: 34px; letter-spacing: 1px; }
+  .variant-chip { display: inline-block; background: rgba(0,0,0,.22); padding: 5px 12px; border-radius: 99px; font-size: 14px; }
+  .join { display: flex; gap: 8px; }
+  .join input {
+    flex: 1; min-width: 0; font: inherit; font-size: 18px; letter-spacing: 3px; text-transform: uppercase; text-align: center;
+    border: 0; border-radius: 12px; padding: 12px; background: rgba(255,255,255,.92); color: var(--ink);
+  }
+  .note { font-size: 13px; text-align: center; color: var(--muted); line-height: 1.4; }
+
+  /* --- kutish --- */
+  .wait { justify-content: center; align-items: center; gap: 14px; text-align: center; max-width: 420px; margin: 0 auto; width: 100%; }
+  .code { font-size: 44px; font-weight: 800; letter-spacing: 8px; background: rgba(0,0,0,.25); padding: 10px 18px; border-radius: 14px; }
+  .spinner { width: 34px; height: 34px; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .wait .row { width: 100%; }
+
+  /* --- stol --- */
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; gap: 8px; }
+  .top .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .score { background: rgba(0,0,0,.25); border-radius: 99px; padding: 4px 10px; white-space: nowrap; }
+  .opp { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 8px; }
+  .opp .name { font-size: 14px; font-weight: 600; }
+  .backs { display: flex; height: var(--small-h); }
+  .backs .card { width: var(--small-w); height: var(--small-h); margin: 0 -8px; }
+  .mid { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 0; }
+  .deck { position: relative; width: calc(var(--small-w) * 1.65); height: calc(var(--small-h) + 8px); flex-shrink: 0; }
+  .deck .card { position: absolute; width: var(--small-w); height: var(--small-h); font-size: 13px; }
+  /* ochiq kozir chapda, koloda uning ustida o'ngda - kozirning qiymati ko'rinib turadi */
+  .deck .faceup { left: 0; top: 6px; transform: rotate(-10deg); }
+  .deck .pile, .deck .count { left: calc(var(--small-w) * 0.62); top: 0; }
+  .deck .count { position: absolute; width: var(--small-w); height: var(--small-h); display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff; text-shadow: 0 1px 3px #000; }
+  .trump-badge { font-size: 12px; text-align: center; margin-top: 4px; }
+  .table-area { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: calc(var(--card-h) + 40px); border: 2px dashed var(--felt-line); border-radius: 18px; padding: 8px; }
+  .table-cards { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .table-cards .card { width: var(--small-w); height: var(--small-h); font-size: 13px; }
+  .pair { display: flex; flex-direction: column; align-items: center; }
+  .pair .card + .card { margin-top: calc(var(--small-h) * -0.55); transform: rotate(8deg); }
+  .caption { font-size: 12px; color: var(--muted); text-align: center; }
+  .faded { opacity: .55; }
+  .log { font-size: 12.5px; color: var(--muted); min-height: 3.6em; margin: 6px 0 4px; line-height: 1.35; }
+  .log div:last-child { color: var(--text); }
+  .status { text-align: center; font-weight: 600; font-size: 14px; min-height: 1.4em; margin-bottom: 6px; }
+  .points { font-size: 12px; text-align: center; color: var(--muted); margin-bottom: 2px; }
+
+  /* --- kartalar --- */
+  .card {
+    position: relative; width: var(--card-w); height: var(--card-h); border-radius: 9px;
+    background: #fff; color: var(--ink); box-shadow: 0 2px 6px rgba(0,0,0,.35);
+    font-weight: 700; flex-shrink: 0; font-size: 15px; line-height: 1;
+  }
+  .card.red { color: var(--red); }
+  .card .tl { position: absolute; left: 6%; top: 6%; text-align: center; }
+  .card .br { position: absolute; right: 6%; bottom: 6%; text-align: center; transform: rotate(180deg); }
+  .card .tl span, .card .br span { display: block; font-size: .9em; }
+  .card .pip { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.1em; }
+  .card.trump { box-shadow: 0 0 0 2px var(--gold), 0 2px 6px rgba(0,0,0,.35); }
+  .card.back {
+    background: repeating-linear-gradient(45deg, #8e1c2a 0 6px, #a8283a 6px 12px);
+    border: 3px solid #fff;
+  }
+  .hand { display: flex; justify-content: center; gap: 6px; padding-top: 16px; min-height: calc(var(--card-h) + 16px); }
+  .hand .card { cursor: pointer; transition: transform .15s, box-shadow .15s; }
+  .hand .card.sel { transform: translateY(-16px); box-shadow: 0 0 0 3px var(--btn), 0 8px 16px rgba(0,0,0,.45); }
+  .hand .card.trump.sel { box-shadow: 0 0 0 3px var(--btn), 0 0 0 5px var(--gold), 0 8px 16px rgba(0,0,0,.45); }
+  .hand.locked .card { cursor: default; filter: brightness(.92); }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .actions button { flex: 1; padding: 13px 8px; }
+  .pop { animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* --- natija oynasi --- */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 10; }
+  .overlay.on { display: flex; }
+  .sheet { background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #111); border-radius: 18px; padding: 22px 18px; width: 100%; max-width: 360px; text-align: center; animation: pop .25s; }
+  .sheet .big { font-size: 46px; }
+  .sheet h2 { margin: 6px 0; }
+  .sheet p { margin: 6px 0 14px; color: var(--tg-theme-hint-color, #666); }
+  .sheet .row { margin-top: 8px; }
+  .sheet button.ghost { background: var(--tg-theme-secondary-bg-color, #eee); color: var(--tg-theme-text-color, #111); }
+  .toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(20,20,20,.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 20; max-width: 90%; text-align: center; display: none; }
+  .toast.on { display: block; animation: pop .2s; }
+  .fatal { margin: auto; text-align: center; padding: 20px; max-width: 360px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Menyu -->
+  <section class="screen lobby" id="lobby">
+    <div class="logo">
+      <div class="suits">♠<span class="r">♥</span>♣<span class="r">♦</span></div>
+      <h1>BURA</h1>
+      <span class="variant-chip" id="lobbyVariant"></span>
+    </div>
+    <button id="btnContinue" class="gold" style="display:none">↩️ O'yinni davom ettirish</button>
+    <button id="btnRoomBack" class="gold" style="display:none">👥 Xonaga qaytish</button>
+    <button id="btnBot">🤖 Botga qarshi o'ynash</button>
+    <button id="btnFriend">👥 Do'st bilan o'ynash</button>
+    <div class="join">
+      <input id="joinCode" maxlength="6" placeholder="KOD" autocomplete="off">
+      <button id="btnJoin" class="ghost">Kirish</button>
+    </div>
+    <div class="note">Qoidalarni (hududingizdagi variantni) bot chatidagi<br>⚙️ Sozlamalar va 🎴 Variantlar bo'limida tanlang.</div>
+  </section>
+
+  <!-- Do'stni kutish -->
+  <section class="screen wait" id="wait">
+    <div class="spinner"></div>
+    <div>Do'stingizni kutyapmiz...</div>
+    <div class="code" id="waitCode"></div>
+    <div class="muted" id="waitVariant"></div>
+    <div class="row"><button id="btnShare">📨 Do'stga yuborish</button></div>
+    <div class="row"><button id="btnCopy" class="ghost">📋 Havolani nusxalash</button></div>
+    <div class="row"><button id="btnCancel" class="ghost">❌ Bekor qilish</button></div>
+    <div class="note">Do'stingiz havolani ochadi yoki botda <b>/kirish KOD</b> yozadi.</div>
+  </section>
+
+  <!-- O'yin stoli -->
+  <section class="screen" id="game">
+    <div class="top">
+      <div class="title" id="gTitle"></div>
+      <div class="score" id="gScore"></div>
+    </div>
+    <div class="opp">
+      <div class="name" id="oppName"></div>
+      <div class="backs" id="oppCards"></div>
+    </div>
+    <div class="mid">
+      <div>
+        <div class="deck" id="deck"></div>
+        <div class="trump-badge" id="trumpBadge"></div>
+      </div>
+      <div class="table-area" id="tableArea"></div>
+    </div>
+    <div class="log" id="log"></div>
+    <div class="points" id="points"></div>
+    <div class="status" id="status"></div>
+    <div class="hand" id="hand"></div>
+    <div class="actions" id="actions"></div>
+  </section>
+
+  <div class="fatal" id="fatal" style="display:none"></div>
+</div>
+
+<div class="overlay" id="overlay"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+const initData = tg ? tg.initData : "";
+const $ = (id) => document.getElementById(id);
+
+let data = null;          // serverdan kelgan oxirgi holat
+let screen = "lobby";     // lobby | bot | room
+let selected = new Set(); // tanlangan kartalar (id)
+let busy = false;
+let pollTimer = null;
+let lastKey = "";         // ekranni keraksiz qayta chizmaslik uchun
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) el.append(kid);
+  return el;
+}
+
+function haptic(kind) {
+  try {
+    if (!tg || !tg.HapticFeedback) return;
+    if (kind === "error" || kind === "success") tg.HapticFeedback.notificationOccurred(kind);
+    else tg.HapticFeedback.impactOccurred("light");
+  } catch (_) {}
+}
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove("on"), 2600);
+}
+
+async function api(action, extra) {
+  const res = await fetch("api", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ initData, action }, extra || {})),
+  });
+  let body = {};
+  try { body = await res.json(); } catch (_) {}
+  if (res.status === 401) throw Object.assign(new Error(body.error || "Ruxsat yo'q"), { fatal: true });
+  if (!res.ok) { if (body.state) data = body.state; throw new Error(body.error || "Xato"); }
+  return body;
+}
+
+async function act(action, extra) {
+  if (busy) return;
+  busy = true;
+  try {
+    data = await api(action, extra);
+    selected.clear();
+    render(true);
+    return true;
+  } catch (err) {
+    haptic("error");
+    if (err.fatal) return showFatal(err.message);
+    toast(err.message);
+    render(true);
+  } finally {
+    busy = false;
+  }
+}
+
+function showFatal(msg) {
+  document.querySelectorAll(".screen").forEach((s) => s.classList.remove("on"));
+  const f = $("fatal");
+  f.style.display = "block";
+  f.textContent = "⚠️ " + msg;
+}
+
+/* ---------- kartalar ---------- */
+function cardEl(c, extraClass) {
+  const cls = ["card", c.red ? "red" : "", c.trump ? "trump" : "", extraClass || ""].join(" ");
+  return h("div", { class: cls, "data-id": c.id },
+    h("div", { class: "tl" }, c.r, h("span", { text: c.s })),
+    h("div", { class: "pip", text: c.s }),
+    h("div", { class: "br" }, c.r, h("span", { text: c.s })));
+}
+const backEl = () => h("div", { class: "card back" });
+
+/* ---------- ekranlar ---------- */
+function show(id) {
+  document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === id));
+}
+
+function botActive() {
+  const b = data && data.bot;
+  return b && !(b.phase === "over" && b.match_over);
+}
+
+function render(force) {
+  if (!data) return;
+  const room = data.room;
+  if (screen === "room" && !room) screen = "lobby";
+  if (screen === "bot" && !data.bot) screen = "lobby";
+  const key = JSON.stringify([screen, data, [...selected]]);
+  if (!force && key === lastKey) return;
+  lastKey = key;
+
+  if (tg && tg.BackButton) screen === "lobby" ? tg.BackButton.hide() : tg.BackButton.show();
+  schedulePoll();
+
+  if (screen === "lobby") {
+    $("lobbyVariant").textContent = "Variant: " + data.variant;
+    $("btnContinue").style.display = botActive() ? "" : "none";
+    $("btnRoomBack").style.display = room ? "" : "none";
+    $("overlay").classList.remove("on");
+    return show("lobby");
+  }
+  if (screen === "room" && !room.full) {
+    $("waitCode").textContent = room.code;
+    $("waitVariant").textContent = "Variant: " + room.variant;
+    $("overlay").classList.remove("on");
+    return show("wait");
+  }
+  const g = screen === "bot" ? data.bot : room.game;
+  renderGame(g, screen === "bot" ? "Bot" : room.opp_name);
+  show("game");
+}
+
+function renderGame(g, oppName) {
+  $("gTitle").textContent = g.round + "-raund · " + g.variant;
+  const sc = g.score;
+  $("gScore").textContent = (sc.mode === "penalty" ? "Jarima " : "G'alaba ") +
+    "siz " + sc.me + " : " + sc.opp + " (" + sc.limit + ")";
+
+  $("oppName").textContent = (screen === "bot" ? "🤖 " : "🧑 ") + oppName + " · " + g.opp.cards + " ta karta";
+  $("oppCards").replaceChildren(...Array.from({ length: g.opp.cards }, backEl));
+
+  // koloda va ochiq kozir
+  const deck = $("deck");
+  deck.replaceChildren();
+  if (g.face_up) deck.append(cardEl(g.face_up, "faceup"));
+  if (g.deck > 1) deck.append(h("div", { class: "card back pile" }));
+  deck.title = g.face_up ? "Ochiq kozir: " + g.face_up.id : "";
+  if (g.deck > 0) deck.append(h("div", { class: "count", text: String(g.deck) }));
+  $("trumpBadge").textContent = "Kozir: " + g.trump.suit;
+
+  // stol
+  const area = $("tableArea");
+  area.replaceChildren();
+  if (g.table.length) {
+    area.append(h("div", { class: "table-cards pop" }, g.table.map((c) => cardEl(c))));
+    area.append(h("div", { class: "caption", text: g.my_turn ? "Shuni urish kerak" : "Siz yurdingiz" }));
+  } else if (g.last_trick) {
+    const t = g.last_trick;
+    const pairs = t.lead.map((c, i) => h("div", { class: "pair" }, cardEl(c), t.cover[i] ? cardEl(t.cover[i]) : null));
+    area.append(h("div", { class: "table-cards faded" }, pairs));
+    area.append(h("div", { class: "caption", text: t.mine ? "Oldingi yurishni siz oldingiz ✅" : oppName + " oldi" }));
+  } else {
+    area.append(h("div", { class: "caption", text: "Stol bo'sh" }));
+  }
+
+  $("log").replaceChildren(...g.log.slice(-3).map((l) => h("div", { text: l })));
+  $("points").textContent = g.points
+    ? "Ochko: siz " + g.points.me + " · " + oppName + " " + g.points.opp
+    : "Olgan kartalaringiz: " + g.taken + " ta (ochkoni o'zingiz sanang)";
+
+  // holat satri
+  let status = "";
+  if (g.phase === "over") status = "Raund tugadi";
+  else if (!g.my_turn) status = "⏳ " + oppName + (screen === "bot" ? " o'ylayapti..." : " navbati...");
+  else if (g.phase === "cover") status = "👉 " + g.need + " ta karta tanlab javob bering";
+  else status = "👉 Yurish: " + g.hint;
+  $("status").textContent = status;
+
+  // qo'l
+  const hand = $("hand");
+  hand.classList.toggle("locked", !g.my_turn);
+  for (const id of [...selected]) if (!g.hand.some((c) => c.id === id)) selected.delete(id);
+  hand.replaceChildren(...g.hand.map((c) => {
+    const el = cardEl(c, selected.has(c.id) ? "sel" : "");
+    el.addEventListener("click", () => toggle(g, c.id));
+    return el;
+  }));
+
+  // tugmalar
+  const prefix = screen === "bot" ? "bot_" : "room_";
+  const acts = $("actions");
+  acts.replaceChildren();
+  if (g.my_turn) {
+    const n = selected.size;
+    const label = g.phase === "cover"
+      ? "🛡 Javob berish (" + n + "/" + g.need + ")"
+      : "🎯 Yurish" + (n ? " (" + n + ")" : "");
+    const go = h("button", { text: label, onclick: () => act(prefix + "play", { cards: [...selected] }) });
+    go.disabled = n === 0 || (g.phase === "cover" && n !== g.need);
+    acts.append(go);
+    if (g.can_announce) acts.append(h("button", { class: "gold", text: "📢 Yetdi!", onclick: confirmAnnounce }));
+    if (g.can_swap) acts.append(h("button", { class: "ghost", text: "🔁 " + g.can_swap.id + " ↔ kozir", onclick: () => act(prefix + "swap") }));
+  }
+  renderResult(g, oppName, prefix);
+}
+
+function toggle(g, id) {
+  if (!g.my_turn) return;
+  if (selected.has(id)) selected.delete(id);
+  else {
+    if (g.phase === "cover" && selected.size >= g.need) selected.delete([...selected][0]);
+    selected.add(id);
+  }
+  haptic();
+  render(true);
+}
+
+function confirmAnnounce() {
+  const go = () => act((screen === "bot" ? "bot_" : "room_") + "announce");
+  if (tg && tg.showConfirm) tg.showConfirm("Rostdan ham \"Yetdi!\" deysizmi? Xato bo'lsa, raundni yutqazasiz.", (ok) => ok && go());
+  else if (confirm("\"Yetdi!\" deysizmi?")) go();
+}
+
+function renderResult(g, oppName, prefix) {
+  const ov = $("overlay");
+  if (g.phase !== "over" || !g.result) { ov.classList.remove("on"); return; }
+  const r = g.result;
+  const icon = r.winner === "me" ? "🎉" : r.winner === "draw" ? "🤝" : "😔";
+  const title = r.winner === "me" ? "Siz yutdingiz!" : r.winner === "draw" ? "Durang" : oppName + " yutdi";
+  const sheet = $("sheet");
+  sheet.replaceChildren(
+    h("div", { class: "big", text: g.match_over ? (g.match_won ? "🏆" : "🏳️") : icon }),
+    h("h2", { text: g.match_over ? (g.match_won ? "O'yinni yutdingiz!" : oppName + " o'yinni yutdi") : title }),
+    h("p", { text: r.reason + ". Ochko: siz " + r.points.me + ", " + oppName + " " + r.points.opp }),
+    h("p", { text: (g.score.mode === "penalty" ? "Jarima: siz " : "G'alabalar: siz ") + g.score.me + " — " + oppName + " " + g.score.opp }),
+  );
+  if (g.match_over) {
+    sheet.append(h("div", { class: "row" },
+      h("button", { text: "🔁 Qayta o'ynash", onclick: () => act(prefix === "bot_" ? "bot_new" : "room_again") })));
+  } else {
+    sheet.append(h("div", { class: "row" }, h("button", { text: "▶️ Keyingi raund", onclick: () => act(prefix + "next") })));
+  }
+  sheet.append(h("div", { class: "row" }, h("button", { class: "ghost", text: "🏠 Menyu", onclick: () => { screen = "lobby"; render(true); } })));
+  if (!ov.classList.contains("on")) haptic(r.winner === "me" ? "success" : "error");
+  ov.classList.add("on");
+}
+
+/* ---------- ikki odam: yangilanishlarni kuzatish ---------- */
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  const room = data && data.room;
+  if (screen !== "room" || !room) return;
+  const g = room.game;
+  const waiting = !room.full || (g && !g.my_turn);
+  pollTimer = setTimeout(poll, waiting ? 1500 : 5000);
+}
+
+async function poll() {
+  if (busy || document.hidden) return schedulePoll();
+  try {
+    data = await api("state");
+    render(false);
+  } catch (err) {
+    if (err.fatal) return showFatal(err.message);
+  }
+  schedulePoll();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+/* ---------- tugmalar ---------- */
+$("btnBot").onclick = async () => { if (await act("bot_new")) { screen = "bot"; render(true); } };
+$("btnContinue").onclick = () => { screen = "bot"; render(true); };
+$("btnRoomBack").onclick = () => { screen = "room"; render(true); };
+$("btnFriend").onclick = async () => { if (await act("room_create")) { screen = "room"; render(true); } };
+$("btnJoin").onclick = async () => {
+  const code = $("joinCode").value.trim().toUpperCase();
+  if (code.length < 4) return toast("Do'stingiz bergan kodni yozing");
+  if (await act("room_join", { code })) { screen = "room"; render(true); }
+};
+$("btnCancel").onclick = async () => { if (await act("room_leave")) { screen = "lobby"; render(true); } };
+$("btnShare").onclick = () => {
+  const link = data.room && data.room.link;
+  if (!link) return;
+  const url = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Bura o'ynaymizmi? 🃏");
+  if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, "_blank");
+};
+$("btnCopy").onclick = async () => {
+  const link = data.room && data.room.link;
+  try { await navigator.clipboard.writeText(link); toast("Havola nusxalandi"); } catch (_) { toast(link); }
+};
+if (tg && tg.BackButton) tg.BackButton.onClick(() => { screen = "lobby"; render(true); });
+
+/* ---------- boshlash ---------- */
+(async function start() {
+  if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor("#154d31"); tg.setBackgroundColor("#154d31"); } catch (_) {} }
+  if (!initData) return showFatal("Bu o'yin Telegram ichida ochiladi: botdagi \"🃏 O'ynash\" tugmasini bosing.");
+  try {
+    data = await api("state");
+  } catch (err) {
+    return showFatal(err.message);
+  }
+  if (data.room) screen = "room";
+  render(true);
+})();
+</script>
+</body>
+</html>

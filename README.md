@@ -1,6 +1,7 @@
 # 🃏 Bura o'yini — Telegram bot
 
-Botga qarshi yoki do'st bilan (ikki odam) Bura o'ynaladi. Bura har joyda turlicha o'ynalgani uchun **hamma qoidalar sozlanadi**,
+Botga qarshi yoki do'st bilan (ikki odam) Bura o'ynaladi. O'yin **Telegram Web App** (o'yin stoli sahifasi)
+ichida o'tadi; Web App sozlanmagan bo'lsa, chatdagi tugmalar orqali ham o'ynash mumkin. Bura har joyda turlicha o'ynalgani uchun **hamma qoidalar sozlanadi**,
 tayyor variantlar bor va o'z variantingizni nom bilan saqlab qo'yish mumkin.
 
 ## Ishga tushirish
@@ -22,6 +23,28 @@ Telegramsiz, terminalda sinab ko'rish:
 ```bash
 python -m bura.cli klassik
 ```
+
+## 🃏 Web App (o'yin stoli)
+Bot ichida veb-server ham ishlaydi (standart port 8080). Telegram Web App'ni **faqat ommaviy HTTPS manzildan**
+ochadi, shuning uchun bot domeni bor serverda turishi kerak:
+
+1. Serverda botni ishga tushiring (`python -m bura.bot`) — u 8080-portda sahifani beradi.
+2. Domen uchun HTTPS'ni yoqing va so'rovlarni 8080-portga yo'naltiring. Masalan, [Caddy](https://caddyserver.com)
+   bilan `Caddyfile` (sertifikatni o'zi oladi):
+   ```
+   bura.example.uz {
+       reverse_proxy localhost:8080
+   }
+   ```
+3. `.env` ga `WEBAPP_URL=https://bura.example.uz/` yozing va botni qayta ishga tushiring.
+
+Shundan keyin chatda **🃏 O'ynash** tugmasi (va chat pastidagi menyu tugmasi) o'yin stolini ochadi.
+@BotFather'da qo'shimcha sozlash shart emas. Sahifa foydalanuvchini Telegram imzosi (`initData`) orqali
+tekshiradi — birov boshqa odam nomidan o'ynay olmaydi.
+
+Web App'da: botga qarshi o'yin, do'st bilan o'yin (kod yoki havola orqali), kartalarni bosib tanlash,
+"Yetdi!" va kozir almashtirish, raund natijasi. Do'st bilan o'yinda sahifa o'zi yangilanadi; sahifani yopib
+qo'ygan o'yinchiga navbati kelganda chatda bildirishnoma keladi.
 
 ## 👥 Do'st bilan o'ynash
 1. Bosh menyuda **👥 Do'st bilan** ni bosing (yoki `/dost`). Bot havola va 6 belgili kod beradi.
@@ -64,4 +87,5 @@ Klassik · "31" (e'lon bilan) · To'rt kartali · 32 kartali · Qat'iy · Erkin 
 - `bura/session.py` — botga qarshi rejim, menyular, sozlamalarni saqlash
 - `bura/room.py` — ikki odam rejimi: xona, taklif kodi, navbat
 - `bura/bot.py` — Telegram (aiogram 3)
+- `bura/webapp.py`, `bura/webauth.py`, `bura/static/index.html` — Web App: server, imzo tekshiruvi, o'yin stoli
 - `tests/` — `python -m pytest` (Telegram qismi soxta server bilan, internetsiz tekshiriladi)

@@ -110,3 +110,61 @@ def render_table(m: Match, seat: int, selected: set[int], log: list[str], opp: s
         kb.append(actions)
     kb.append([stop])
     return "\n".join(lines), kb
+
+
+# ---------- Web App uchun: o'yin holati JSON ko'rinishida ----------
+def card_json(g, c) -> dict:
+    return {"id": str(c), "r": c.rank, "s": c.suit, "red": c.suit in ("♥", "♦"), "trump": c.suit == g.trump}
+
+
+def parse_cards(g, seat: int, ids) -> list:
+    """Sahifadan kelgan karta nomlari ("10♥") -> o'yinchi qo'lidagi kartalar."""
+    if not isinstance(ids, list) or len(ids) > 8:
+        raise GameError("Kartalar noto'g'ri yuborildi")
+    by_id = {str(c): c for c in g.hands[seat]}
+    try:
+        return [by_id[i] for i in ids]
+    except (KeyError, TypeError):
+        raise GameError("Bu kartalar qo'lingizda yo'q") from None
+
+
+LEAD_HINTS = {"same_suit": "bir mastdan 1 yoki bir necha karta",
+              "any": "istalgan 1 yoki bir necha karta",
+              "single_or_combo": "1 ta karta yoki kombinatsiya"}
+
+
+def table_state(m: Match, seat: int, log: list[str], opp: str) -> dict:
+    """`seat` o'yinchi ko'radigan hamma narsa (raqib kartalari va kolodaning ichi yo'q)."""
+    g, r = m.game, m.rules
+    other = 1 - seat
+    cj = lambda c: card_json(g, c)  # noqa: E731
+    st = {
+        "round": m.round_no, "variant": r.name, "opp": {"name": opp, "cards": len(g.hands[other])},
+        "trump": {"suit": g.trump, "name": SUIT_NAMES[g.trump], "red": g.trump in ("♥", "♦")},
+        "face_up": cj(g.face_up) if g.face_up else None, "deck": len(g.deck),
+        "score": {"mode": r.match_mode, "me": (m.penalties if r.match_mode == "penalty" else m.wins)[seat],
+                  "opp": (m.penalties if r.match_mode == "penalty" else m.wins)[other],
+                  "limit": r.penalty_limit if r.match_mode == "penalty" else r.wins_to},
+        "points": {"me": g.points(seat), "opp": g.points(other)} if (r.show_points or g.phase == "over") else None,
+        "taken": len(g.taken[seat]),
+        "hand": [cj(c) for c in g.hands[seat]],
+        "table": [cj(c) for c in g.table],
+        "last_trick": None, "phase": g.phase, "my_turn": g.phase != "over" and g.turn == seat,
+        "need": len(g.table) if g.phase == "cover" else None,
+        "hint": LEAD_HINTS[r.lead_mode], "can_announce": False, "can_swap": None,
+        "log": log, "result": None, "match_over": m.over,
+        "match_won": m.over and m.winner == seat,
+    }
+    if g.tricks:
+        t = g.tricks[-1]
+        st["last_trick"] = {"lead": [cj(c) for c in t.lead], "cover": [cj(c) for c in t.cover],
+                            "beaten": t.beaten, "mine": t.winner == seat, "i_led": t.leader == seat}
+    if st["my_turn"] and g.phase == "lead":
+        st["can_announce"] = r.win_mode == "announce"
+        sw = g.swap_card(seat)
+        st["can_swap"] = cj(sw) if sw else None
+    if g.phase == "over" and g.result:
+        res = g.result
+        st["result"] = {"winner": "draw" if res.winner is None else ("me" if res.winner == seat else "opp"),
+                        "reason": REASONS[res.reason], "points": {"me": res.points[seat], "opp": res.points[other]}}
+    return st
