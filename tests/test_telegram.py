@@ -220,3 +220,36 @@ def test_special_names_and_variant_names(tmp_path, monkeypatch):
         assert any(isinstance(m, SendMessage) and m.chat_id == 10 and "chiqdi" in m.text for m in fake.calls)
 
     asyncio.run(scenario())
+
+
+def test_webhook_mode(tmp_path, monkeypatch):
+    """Render kabi hostingda: Telegram xabarni webhook orqali yuboradi, bot javob beradi."""
+    monkeypatch.setenv("BURA_DATA", str(tmp_path / "s.json"))
+    import importlib
+    from aiohttp.test_utils import TestClient, TestServer
+    import bura.bot as botmod
+    botmod = importlib.reload(botmod)
+    fake = FakeSession()
+    token = "123456:TEST-token"
+    bot = Bot(token, session=fake)
+    path, secret = botmod.webhook_secret(token)
+    update = {"update_id": 1, "message": {"message_id": 1, "date": 1767225600, "text": "/start",
+              "chat": {"id": 10, "type": "private"}, "from": {"id": 10, "is_bot": False, "first_name": "Ali"},
+              "entities": [{"type": "bot_command", "offset": 0, "length": 6}]}}
+
+    async def scenario():
+        client = TestClient(TestServer(botmod.build_web_app(bot, token, webhook=True)))
+        async with client:
+            bad = await client.post(path, json=update, headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"})
+            assert bad.status == 401                                  # begona so'rov rad etiladi
+            ok = await client.post(path, json=update, headers={"X-Telegram-Bot-Api-Secret-Token": secret})
+            assert ok.status == 200
+            for _ in range(50):                                       # xabar fonda qayta ishlanadi
+                if any(isinstance(m, SendMessage) and m.chat_id == 10 for m in fake.calls):
+                    break
+                await asyncio.sleep(0.05)
+            assert any(isinstance(m, SendMessage) and m.chat_id == 10 and "Bura" in m.text for m in fake.calls)
+            page = await client.get("/")                              # Web App sahifasi ham shu serverda
+            assert page.status == 200
+
+    asyncio.run(scenario())

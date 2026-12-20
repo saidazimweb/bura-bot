@@ -1,0 +1,13 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec)
+# Render hisobida: New -> Blueprint -> shu repozitoriyani tanlang -> BOT_TOKEN ni kiriting.
+services:
+  - type: web
+    name: bura-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m bura.bot
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false        # token faylga yozilmaydi - Render uni joylashda so'raydi

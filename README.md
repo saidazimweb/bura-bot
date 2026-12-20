@@ -24,9 +24,30 @@ Telegramsiz, terminalda sinab ko'rish:
 python -m bura.cli klassik
 ```
 
+## ☁️ Serversiz joylash: Render (bepul)
+[Render](https://render.com) GitHub'dagi kodni o'zi ishga tushiradi va HTTPS manzil beradi — Web App uchun
+shu yetarli. Repozitoriyada tayyor `render.yaml` bor.
+
+1. https://render.com ga kiring (**GitHub bilan kirish** qulay).
+2. **New → Blueprint** ni bosing va `bura-bot` repozitoriyasini tanlang.
+3. Render `BOT_TOKEN` ni so'raydi — @BotFather bergan tokenni kiriting va **Apply** ni bosing.
+4. Bir necha daqiqada bot ishga tushadi. Telegramda botga `/start` yozing — **🃏 O'ynash** tugmasi chiqadi.
+
+Render'da bot avtomatik **webhook** rejimida ishlaydi (Telegram xabarlarni botning HTTPS manziliga yuboradi),
+Web App manzili ham o'zi aniqlanadi (`RENDER_EXTERNAL_URL`) — qo'shimcha sozlash kerak emas.
+
+Bepul rejadagi cheklovlar (Render shartlari o'zgarishi mumkin, joriy holatini render.com'da tekshiring):
+- 15 daqiqa hech kim yozmasa xizmat "uxlaydi"; keyingi xabarga javob ~1 daqiqa kechikadi
+  (Telegram xabarni qayta yuboradi, xabar yo'qolmaydi).
+- Uxlaganda yoki qayta joylanganda xotiradagi ma'lumot o'chadi: davom etayotgan o'yinlar va chatlarda tanlangan
+  sozlamalar (variantlar) boshlang'ich holatga qaytadi.
+- Bir oyda 750 soat bepul — bitta bot uchun yetarli.
+
+Keyinchalik botni boshqa joyda (kompyuterda) polling bilan ishga tushirsangiz, u webhook'ni o'zi o'chiradi.
+
 ## 🃏 Web App (o'yin stoli)
 Bot ichida veb-server ham ishlaydi (standart port 8080). Telegram Web App'ni **faqat ommaviy HTTPS manzildan**
-ochadi, shuning uchun bot domeni bor serverda turishi kerak:
+ochadi. Render'da bu o'zi hal bo'ladi (yuqoriga qarang). O'z serveringiz bo'lsa:
 
 1. Serverda botni ishga tushiring (`python -m bura.bot`) — u 8080-portda sahifani beradi.
 2. Domen uchun HTTPS'ni yoqing va so'rovlarni 8080-portga yo'naltiring. Masalan, [Caddy](https://caddyserver.com)
@@ -36,7 +57,8 @@ ochadi, shuning uchun bot domeni bor serverda turishi kerak:
        reverse_proxy localhost:8080
    }
    ```
-3. `.env` ga `WEBAPP_URL=https://bura.example.uz/` yozing va botni qayta ishga tushiring.
+3. `.env` ga `PUBLIC_URL=https://bura.example.uz` yozing va botni qayta ishga tushiring
+   (bot webhook rejimiga o'tadi va Web App shu manzilda ochiladi).
 
 Shundan keyin chatda **🃏 O'ynash** tugmasi (va chat pastidagi menyu tugmasi) o'yin stolini ochadi.
 @BotFather'da qo'shimcha sozlash shart emas. Sahifa foydalanuvchini Telegram imzosi (`initData`) orqali

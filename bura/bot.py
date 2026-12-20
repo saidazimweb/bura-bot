@@ -1,11 +1,15 @@
 """Telegram bot (aiogram 3) + Web App serveri. Ishga tushirish:  python -m bura.bot
 Sozlamalar muhit o'zgaruvchilaridan yoki loyiha papkasidagi .env faylidan olinadi:
   BOT_TOKEN   - @BotFather bergan token (majburiy)
-  WEBAPP_URL  - Web App ochiladigan ommaviy HTTPS manzil (masalan https://bura.example.uz/)
+  PUBLIC_URL  - botning ommaviy HTTPS manzili. Berilsa, bot webhook rejimida ishlaydi (Telegram xabarlarni
+                shu manzilga yuboradi) va Web App shu manzilda ochiladi. Render'da RENDER_EXTERNAL_URL
+                avtomatik olinadi. Berilmasa - polling rejimi (kompyuterda ishga tushirish uchun).
+  WEBAPP_URL  - Web App manzili, agar PUBLIC_URL dan boshqa bo'lsa
   PORT, HOST  - veb-server tinglaydigan port va manzil (standart: 8080, 0.0.0.0)"""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import logging
 import os
@@ -19,6 +23,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp,
                            Message, User, WebAppInfo)
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 
 from .engine import GameError
@@ -379,6 +384,22 @@ def load_env(path: str = os.path.join(os.path.dirname(__file__), "..", ".env")):
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
+def webhook_secret(token: str) -> tuple[str, str]:
+    """Webhook yo'li va maxfiy kaliti tokendan hosil qilinadi (qayta ishga tushganda ham bir xil)."""
+    digest = hashlib.sha256(("bura-webhook:" + token).encode()).hexdigest()
+    return "/tg/" + digest[:20], digest[20:52]
+
+
+def build_web_app(bot: Bot, token: str, webhook: bool = False) -> web.Application:
+    """Web App serveri; webhook=True bo'lsa Telegram yangilanishlari ham shu serverga keladi."""
+    app = create_app(store, rooms, token, bot_link=invite_link, on_room_event=room_event_handler(bot))
+    if webhook:
+        path, secret = webhook_secret(token)
+        SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=secret).register(app, path=path)
+        setup_application(app, dp, bot=bot)
+    return app
+
+
 async def main():
     logging.basicConfig(level=logging.INFO)
     load_env()
@@ -386,7 +407,9 @@ async def main():
     if not token:
         raise SystemExit("Token topilmadi: .env fayliga BOT_TOKEN=... yozing (namuna: .env.example)")
     global WEBAPP_URL, BOT_USERNAME
-    WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip()
+    public = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    use_webhook = public.startswith("https://") and os.environ.get("POLLING", "") != "1"
+    WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip() or (public + "/" if public else "")
     if WEBAPP_URL and not WEBAPP_URL.startswith("https://"):
         log.warning("WEBAPP_URL https:// bilan boshlanishi kerak (Telegram talabi) — Web App tugmalari o'chirildi")
         WEBAPP_URL = ""
@@ -396,7 +419,7 @@ async def main():
     BOT_USERNAME = (await bot.me()).username
 
     # Web App serveri (bot bilan bitta jarayonda)
-    app = create_app(store, rooms, token, bot_link=invite_link, on_room_event=room_event_handler(bot))
+    app = build_web_app(bot, token, webhook=use_webhook)
     runner = web.AppRunner(app)
     await runner.setup()
     host, port = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))
@@ -416,7 +439,16 @@ async def main():
         BotCommand(command="qoidalar", description="O'yin qoidalari"),
     ])
     try:
-        await dp.start_polling(bot)
+        if use_webhook:
+            path, secret = webhook_secret(token)
+            await bot.set_webhook(public + path, secret_token=secret,
+                                  allowed_updates=dp.resolve_used_update_types())
+            log.info("Webhook rejimi: Telegram xabarlarni %s ga yuboradi", public + "/tg/...")
+            await asyncio.Event().wait()
+        else:
+            await bot.delete_webhook()          # avval webhook qo'yilgan bo'lsa, polling ishlashi uchun
+            log.info("Polling rejimi")
+            await dp.start_polling(bot)
     finally:
         await runner.cleanup()
 
