@@ -45,6 +45,28 @@ Bepul rejadagi cheklovlar (Render shartlari o'zgarishi mumkin, joriy holatini re
 
 Keyinchalik botni boshqa joyda (kompyuterda) polling bilan ishga tushirsangiz, u webhook'ni o'zi o'chiradi.
 
+## ☁️ Kartasiz, uxlamaydigan joylash: alwaysdata (bepul)
+
+Render bepul rejimda 15 daqiqa jim tursa uxlaydi. alwaysdata'ning Free rejasi karta so'ramaydi
+va sayt doim yoqilgan turadi (256 MB RAM, 1 GB disk, `*.alwaysdata.net` HTTPS bilan).
+
+1. [alwaysdata.com](https://www.alwaysdata.com/) da ro'yxatdan o'ting va **Free** rejani tanlang.
+   Hisob nomi, masalan `burabot`, manzil bo'ladi: `https://burabot.alwaysdata.net`.
+2. Panelda **Remote access → SSH** bo'limida parolli kirishni yoqing, keyin SSH orqali ulaning:
+   ```bash
+   git clone https://github.com/saidazimweb/bura-bot.git ~/bura-bot
+   cd ~/bura-bot && python3 -m pip install --user -r requirements.txt
+   ```
+3. **Web → Sites → Add a site** tugmasini bosing:
+   - *Type*: **User program**
+   - *Command*: `python3 -m bura.bot`
+   - *Working directory*: `bura-bot`
+   - *Environment*: `BOT_TOKEN=...` va `PUBLIC_URL=https://burabot.alwaysdata.net`
+4. Saqlang. Bot alwaysdata bergan `IP`/`PORT` o'zgaruvchilarida tinglaydi va webhookni o'zi o'rnatadi.
+   `https://burabot.alwaysdata.net/health` sahifasida `ok` chiqsa, hammasi joyida.
+
+Yangilash uchun: SSH'da `cd ~/bura-bot && git pull`, keyin panelda saytni qayta ishga tushiring.
+
 ## 🃏 Web App (o'yin stoli)
 Bot ichida veb-server ham ishlaydi (standart port 8080). Telegram Web App'ni **faqat ommaviy HTTPS manzildan**
 ochadi. Render'da bu o'zi hal bo'ladi (yuqoriga qarang). O'z serveringiz bo'lsa:

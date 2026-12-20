@@ -5,7 +5,7 @@ Sozlamalar muhit o'zgaruvchilaridan yoki loyiha papkasidagi .env faylidan olinad
                 shu manzilga yuboradi) va Web App shu manzilda ochiladi. Render'da RENDER_EXTERNAL_URL
                 avtomatik olinadi. Berilmasa - polling rejimi (kompyuterda ishga tushirish uchun).
   WEBAPP_URL  - Web App manzili, agar PUBLIC_URL dan boshqa bo'lsa
-  PORT, HOST  - veb-server tinglaydigan port va manzil (standart: 8080, 0.0.0.0)"""
+  PORT, HOST  - veb-server tinglaydigan port va manzil (standart: 8080, 0.0.0.0; HOST o'rniga IP ham bo'ladi)"""
 from __future__ import annotations
 
 import asyncio
@@ -422,7 +422,9 @@ async def main():
     app = build_web_app(bot, token, webhook=use_webhook)
     runner = web.AppRunner(app)
     await runner.setup()
-    host, port = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))
+    # HOST/IP: alwaysdata kabi hostinglar tinglash manzilini IP o'zgaruvchisida beradi
+    host = os.environ.get("HOST") or os.environ.get("IP") or "0.0.0.0"
+    port = int(os.environ.get("PORT", "8080"))
     await web.TCPSite(runner, host, port).start()
     log.info("Web App serveri: http://%s:%s  (ommaviy manzil: %s)", host, port, WEBAPP_URL or "berilmagan")
     if WEBAPP_URL:
