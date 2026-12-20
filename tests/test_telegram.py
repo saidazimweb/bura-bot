@@ -2,6 +2,7 @@
 import asyncio
 import datetime
 import random
+import re
 from itertools import combinations
 
 from aiogram import Bot
@@ -11,6 +12,26 @@ from aiogram.methods import (AnswerCallbackQuery, DeleteMessage, EditMessageText
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 NOW = datetime.datetime(2026, 1, 1)
+ALLOWED_TAGS = {"b", "i", "u", "s", "code", "pre", "a", "strong", "em", "blockquote"}
+
+
+def check_telegram_html(method, text):
+    """Telegram HTML rejimidagi kabi tekshiradi: ruxsatsiz teg yoki yolg'iz < > & bo'lsa - xato."""
+    from html.parser import HTMLParser
+    from aiogram.exceptions import TelegramBadRequest
+
+    if re.search(r"&(?![a-zA-Z]+;|#\d+;|#x[0-9a-fA-F]+;)", text):
+        raise TelegramBadRequest(method, "Bad Request: can't parse entities: unescaped &")
+    stray = []
+
+    class P(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag not in ALLOWED_TAGS:
+                stray.append(tag)
+
+    P().feed(text)
+    if stray or re.search(r"<(?!/?[a-z]+[ >])", text):
+        raise TelegramBadRequest(method, f"Bad Request: can't parse entities: unsupported tag {stray}")
 
 
 class FakeSession(BaseSession):
@@ -34,8 +55,10 @@ class FakeSession(BaseSession):
         if isinstance(method, GetMe):
             return User(id=1, is_bot=True, first_name="Bura", username="bura_test_bot")
         if isinstance(method, SendMessage):
+            check_telegram_html(method, method.text)
             return self._msg(method.chat_id, method.text, method.reply_markup)
         if isinstance(method, EditMessageText):
+            check_telegram_html(method, method.text)
             return self._msg(method.chat_id, method.text, method.reply_markup, method.message_id)
         if isinstance(method, (DeleteMessage, AnswerCallbackQuery, SetMyCommands)):
             return True
@@ -157,5 +180,43 @@ def test_bot_mode_over_telegram(tmp_path, monkeypatch):
                 await press(f"c:{g.hands[0].index(c)}")
             await press("a:go")
         raise AssertionError("tugamadi")
+
+    asyncio.run(scenario())
+
+
+def test_special_names_and_variant_names(tmp_path, monkeypatch):
+    """Ismida yoki variant nomida <, >, & bo'lsa ham o'yin buzilmasligi kerak."""
+    monkeypatch.setenv("BURA_DATA", str(tmp_path / "s.json"))
+    import importlib
+    import bura.bot as botmod
+    botmod = importlib.reload(botmod)
+    fake = FakeSession()
+    bot = Bot("123456:TEST-token", session=fake)
+    users = {10: User(id=10, is_bot=False, first_name="<Ali> & Co"),
+             20: User(id=20, is_bot=False, first_name="Vali <3")}
+    uid = [0]
+
+    async def text(chat, t):
+        uid[0] += 1
+        m = Message(message_id=uid[0], date=NOW, chat=Chat(id=chat, type="private"), from_user=users[chat], text=t)
+        await botmod.dp.feed_update(bot, Update(update_id=uid[0], message=m))
+
+    async def press(chat, data):
+        uid[0] += 1
+        cb = CallbackQuery(id=str(uid[0]), from_user=users[chat], chat_instance="x",
+                           message=fake.messages[chat], data=data)
+        await botmod.dp.feed_update(bot, Update(update_id=uid[0], callback_query=cb))
+
+    async def scenario():
+        await text(10, "/saqlash Toshkent <eski> & yangi")
+        await text(10, "/start")
+        await press(10, "r:new")
+        code = fake.messages[10].text.split("join_")[1][:6]
+        await text(20, f"/start join_{code}")
+        room = botmod.rooms.of(10)
+        assert room is not None and room.full
+        assert fake.messages[20].reply_markup is not None      # o'yin ekrani yetib keldi
+        await press(20, "r:leave")
+        assert any(isinstance(m, SendMessage) and m.chat_id == 10 and "chiqdi" in m.text for m in fake.calls)
 
     asyncio.run(scenario())

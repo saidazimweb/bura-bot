@@ -3,6 +3,7 @@ Token BOT_TOKEN muhit o'zgaruvchisidan yoki loyiha papkasidagi .env faylidan oli
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import os
 
@@ -23,6 +24,7 @@ store = Store(os.environ.get("BURA_DATA", os.path.join(os.path.dirname(__file__)
 rooms = RoomManager()
 dp = Dispatcher()
 log = logging.getLogger("bura")
+e = html.escape          # foydalanuvchi matnini HTML xabarga xavfsiz qo'yish
 
 
 def markup(kb) -> InlineKeyboardMarkup:
@@ -39,8 +41,8 @@ async def show(target: Message | CallbackQuery, screen) -> Message | None:
         try:
             res = await target.message.edit_text(text, reply_markup=markup(kb))
             return res if isinstance(res, Message) else target.message
-        except TelegramBadRequest as e:
-            if "not modified" in str(e):
+        except TelegramBadRequest as err:
+            if "not modified" in str(err):
                 return target.message
             return await target.message.answer(text, reply_markup=markup(kb))
     return await target.answer(text, reply_markup=markup(kb))
@@ -79,8 +81,8 @@ async def edit_seat(bot: Bot, room: Room, seat: int):
     try:
         await bot.edit_message_text(text, chat_id=room.chats[seat], message_id=room.msg_ids[seat],
                                     reply_markup=markup(kb))
-    except TelegramBadRequest as e:
-        if "not modified" not in str(e):
+    except TelegramBadRequest as err:
+        if "not modified" not in str(err):
             await send_fresh(bot, room, seat)
 
 
@@ -97,8 +99,8 @@ async def sync(bot: Bot, room: Room, actor: int | None, cb: CallbackQuery | None
                 await send_fresh(bot, room, seat)
             else:
                 await edit_seat(bot, room, seat)
-        except TelegramAPIError as e:
-            log.warning("xabar yuborilmadi (o'rin %s): %s", seat, e)
+        except TelegramAPIError as err:
+            log.warning("xabar yuborilmadi (o'rin %s): %s", seat, err)
 
 
 async def close_room(bot: Bot, room: Room | None, leaver_chat: int):
@@ -108,7 +110,7 @@ async def close_room(bot: Bot, room: Room | None, leaver_chat: int):
     for chat in room.chats:
         if chat is not None and chat != leaver_chat:
             try:
-                await bot.send_message(chat, f"🚪 {room.names[room.seat_of(leaver_chat)]} o'yindan chiqdi. "
+                await bot.send_message(chat, f"🚪 {e(room.names[room.seat_of(leaver_chat)])} o'yindan chiqdi. "
                                              "Xona yopildi. Yangi o'yin: /start")
             except TelegramAPIError:
                 pass
@@ -128,14 +130,14 @@ async def create_room(bot: Bot, chat_id: int, user: User | None, target: Message
 async def join_room(bot: Bot, code: str, chat_id: int, user: User | None, msg: Message):
     try:
         room, old = rooms.join(code, chat_id, player_name(user))
-    except GameError as e:
-        await msg.answer(f"⚠️ {e}")
+    except GameError as err:
+        await msg.answer(f"⚠️ {e(str(err))}")
         return
     await close_room(bot, old, chat_id)
-    await msg.answer(f"✅ Xonaga kirdingiz. Raqib: {room.names[0]}\n"
-                     f"Variant: {room.rules.name}")
+    await msg.answer(f"✅ Xonaga kirdingiz. Raqib: {e(room.names[0])}\n"
+                     f"Variant: {e(room.rules.name)}")
     try:
-        await bot.send_message(room.chats[0], f"✅ {room.names[1]} xonaga kirdi — o'yin boshlandi!")
+        await bot.send_message(room.chats[0], f"✅ {e(room.names[1])} xonaga kirdi — o'yin boshlandi!")
     except TelegramAPIError:
         pass
     for seat in (0, 1):
@@ -194,11 +196,11 @@ async def cmd_save(msg: Message, command: CommandObject):
     s = store.get(msg.chat.id)
     try:
         s.save_custom(command.args or "")
-    except GameError as e:
-        await msg.answer(str(e))
+    except GameError as err:
+        await msg.answer(e(str(err)))
         return
     store.save(msg.chat.id)
-    await msg.answer(f"⭐ Saqlandi: {s.rules.name}. Endi uni 🎴 Variantlar ro'yxatidan tanlash mumkin.")
+    await msg.answer(f"⭐ Saqlandi: {e(s.rules.name)}. Endi uni 🎴 Variantlar ro'yxatidan tanlash mumkin.")
 
 
 # ---------- tugmalar ----------
@@ -287,8 +289,8 @@ async def on_button(cb: CallbackQuery, bot: Bot):
             elif screen:
                 await show(cb, screen())
         await cb.answer()
-    except GameError as e:
-        await cb.answer(str(e), show_alert=True)
+    except GameError as err:
+        await cb.answer(str(err), show_alert=True)
 
 
 def load_env(path: str = os.path.join(os.path.dirname(__file__), "..", ".env")):
